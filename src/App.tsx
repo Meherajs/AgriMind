@@ -17,6 +17,8 @@ import type {
   DiagnosisResult,
   SampleLeafPreset,
 } from './utils/agriLogic';
+import { fetchLiveWeather, getUserLocation } from './utils/weatherApi';
+import type { WeatherData } from './utils/weatherApi';
 import { UploadWidget } from './cloudinary/UploadWidget';
 import type { CloudinaryUploadResult } from './cloudinary/UploadWidget';
 import './App.css';
@@ -36,6 +38,11 @@ function App() {
   const [cropStage, setCropStage] = useState<CropStage>('vegetative');
   const [rainChance, setRainChance] = useState(25);
   const [sensors, setSensors] = useState<SensorSnapshot>(INITIAL_SENSORS);
+
+  // Weather state
+  const [weatherData, setWeatherData] = useState<WeatherData | null>(null);
+  const [isFetchingWeather, setIsFetchingWeather] = useState(false);
+  const [weatherMsg, setWeatherMsg] = useState('');
 
   // Diagnosis State
   const [diagnosisMode, setDiagnosisMode] = useState<'sample' | 'upload' | 'cloudinary'>('sample');
@@ -68,6 +75,33 @@ function App() {
   // Handlers
   const handleApplyPreset = (presetSensors: SensorSnapshot) => {
     setSensors(presetSensors);
+  };
+
+  const handleFetchLocationWeather = async () => {
+    setIsFetchingWeather(true);
+    setWeatherMsg('Requesting browser location...');
+
+    try {
+      const coords = await getUserLocation();
+      setWeatherMsg('Fetching live satellite weather from Open-Meteo...');
+      const data = await fetchLiveWeather(coords.lat, coords.lon);
+      setWeatherData(data);
+
+      // Auto sync sensors
+      setSensors((prev) => ({
+        ...prev,
+        temperatureC: data.temperatureC,
+        humidity: data.humidity,
+      }));
+      setRainChance(data.rainChance);
+      setWeatherMsg(`Synced! ${data.weatherCondition} (${data.temperatureC}°C, Rain: ${data.rainChance}%)`);
+    } catch (err: unknown) {
+      console.error(err);
+      const message = err instanceof Error ? err.message : 'Failed to fetch location weather.';
+      setWeatherMsg(`Location error: ${message}.`);
+    } finally {
+      setIsFetchingWeather(false);
+    }
   };
 
   const handleSelectSample = (sample: SampleLeafPreset) => {
@@ -121,12 +155,11 @@ function App() {
     setUploadMessage('Cloudinary image analyzed successfully!');
   };
 
-  // Color helper for Health Gauge
   const getScoreColor = (score: number) => {
-    if (score >= 85) return '#10b981'; // Emerald
-    if (score >= 70) return '#84cc16'; // Lime
-    if (score >= 50) return '#f59e0b'; // Amber
-    return '#ef4444'; // Red
+    if (score >= 85) return '#10b981';
+    if (score >= 70) return '#84cc16';
+    if (score >= 50) return '#f59e0b';
+    return '#ef4444';
   };
 
   return (
@@ -143,6 +176,12 @@ function App() {
           </div>
 
           <div className="hero-stats">
+            {weatherData && (
+              <div className="stat-badge live-weather-badge">
+                <span className="label">Live Weather</span>
+                <span className="val">{weatherData.weatherCondition}</span>
+              </div>
+            )}
             <div className="stat-badge">
               <span className="label">Active Crop</span>
               <span className="val">{activeCropProfile.icon} {activeCropProfile.name}</span>
@@ -162,6 +201,25 @@ function App() {
       </header>
 
       <main className="agri-dashboard">
+        {/* Live Satellite Weather Integration Bar */}
+        <div className="weather-sync-banner">
+          <div className="weather-sync-info">
+            <span className="weather-icon">🛰️</span>
+            <div>
+              <strong>Live Open-Meteo Satellite Weather Integration</strong>
+              <p>{weatherMsg || 'Sync local temperature, air humidity, and rain forecast directly from real GPS weather telemetry.'}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="weather-sync-btn"
+            onClick={handleFetchLocationWeather}
+            disabled={isFetchingWeather}
+          >
+            {isFetchingWeather ? '⏳ Syncing Weather...' : '📡 Sync Live Local Weather'}
+          </button>
+        </div>
+
         {/* Section 1: Crop Profile & Presets */}
         <section className="agri-card glass-card">
           <div className="card-header">
@@ -174,8 +232,8 @@ function App() {
           <div className="controls-row">
             {/* Crop Selector */}
             <div className="selector-group">
-              <label htmlFor="crop-select" className="input-label">Select Crop Type</label>
-              <div className="crop-pills">
+              <label htmlFor="crop-select-pills" className="input-label">Select Crop Type</label>
+              <div id="crop-select-pills" className="crop-pills">
                 {(Object.keys(CROP_PROFILES) as CropId[]).map((key) => {
                   const crop = CROP_PROFILES[key];
                   return (
