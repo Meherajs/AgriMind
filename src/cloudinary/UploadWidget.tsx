@@ -43,7 +43,7 @@ declare global {
 export function UploadWidget({
   onUploadSuccess,
   onUploadError,
-  buttonText = 'Upload Image',
+  buttonText = 'Upload via Cloudinary',
   className = '',
 }: UploadWidgetProps) {
   const widgetRef = useRef<{ open: () => void } | null>(null);
@@ -58,29 +58,27 @@ export function UploadWidget({
     function initializeWidget() {
       if (!mounted || typeof window.cloudinary?.createUploadWidget !== 'function') return;
 
-      if (!uploadPreset) {
-        console.warn(
-          'VITE_CLOUDINARY_UPLOAD_PRESET is not set. ' +
-          'Create an unsigned upload preset in your Cloudinary dashboard.'
-        );
+      const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
+      if (!cloudName) {
+        setScriptError(true);
+        return;
       }
 
       widgetRef.current = window.cloudinary.createUploadWidget(
         {
-          cloudName: import.meta.env.VITE_CLOUDINARY_CLOUD_NAME,
+          cloudName: cloudName,
           uploadPreset: uploadPreset || undefined,
           sources: ['local', 'camera', 'url'],
           multiple: false,
         },
         (error: CloudinaryWidgetError | null, result: CloudinaryWidgetResult | null) => {
           if (error) {
-            console.error('Upload error:', error);
+            console.error('Cloudinary Upload error:', error);
             onUploadError?.(new Error(error.message || 'Upload failed'));
             return;
           }
 
           if (result && result.event === 'success') {
-            console.log('Upload success:', result.info);
             onUploadSuccess?.(result.info);
           }
         }
@@ -93,8 +91,6 @@ export function UploadWidget({
       return typeof window.cloudinary?.createUploadWidget === 'function';
     }
 
-    // Poll until createUploadWidget is available
-    // Script should be in index.html, but poll handles any load timing
     poll = setInterval(() => {
       if (isWidgetReady()) {
         if (poll) clearInterval(poll);
@@ -103,16 +99,13 @@ export function UploadWidget({
       }
     }, 100);
 
-    // Timeout after 10 seconds
     timeout = setTimeout(() => {
       if (poll) clearInterval(poll);
       if (mounted && !isWidgetReady()) {
-        console.error('Upload widget script failed to load within 10 seconds');
         setScriptError(true);
       }
-    }, 10000);
+    }, 8000);
 
-    // Check immediately in case script is already loaded
     if (isWidgetReady()) {
       if (poll) clearInterval(poll);
       if (timeout) clearTimeout(timeout);
@@ -129,15 +122,13 @@ export function UploadWidget({
   const handleClick = () => {
     if (widgetRef.current) {
       widgetRef.current.open();
-    } else if (!scriptError) {
-      console.warn('Upload widget is still loading, please try again.');
     }
   };
 
   if (scriptError) {
     return (
-      <div style={{ color: '#dc2626', fontSize: '0.875rem' }}>
-        Upload widget failed to load. Please refresh the page or check your network connection.
+      <div className="cloudinary-fallback-notice">
+        <span>☁️ Cloudinary env credentials not set. Use local leaf selector or direct file drag & drop below.</span>
       </div>
     );
   }
@@ -147,27 +138,14 @@ export function UploadWidget({
       type="button"
       onClick={handleClick}
       disabled={!isReady}
-      className={className}
-      style={{
-        padding: '0.75rem 1.5rem',
-        fontSize: '1rem',
-        fontWeight: 500,
-        color: 'white',
-        backgroundColor: isReady ? '#6366f1' : '#9ca3af',
-        border: 'none',
-        borderRadius: '0.5rem',
-        cursor: isReady ? 'pointer' : 'wait',
-        transition: 'background-color 0.2s',
-        opacity: isReady ? 1 : 0.7,
-      }}
-      onMouseEnter={(e) => {
-        if (isReady) e.currentTarget.style.backgroundColor = '#4f46e5';
-      }}
-      onMouseLeave={(e) => {
-        if (isReady) e.currentTarget.style.backgroundColor = '#6366f1';
-      }}
+      className={`cld-upload-btn ${className}`}
     >
-      {isReady ? buttonText : 'Loading...'}
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+        <path d="M17.5 19.5A4.5 4.5 0 0 0 21 15c0-2.06-1.39-3.8-3.32-4.32a6.5 6.5 0 0 0-12.36-1.68A4.5 4.5 0 0 0 1.5 13.5a4.5 4.5 0 0 0 4.5 4.5h11.5z"/>
+        <polyline points="12 12 12 18"/>
+        <polyline points="9 15 12 12 15 15"/>
+      </svg>
+      {isReady ? buttonText : 'Connecting Cloudinary...'}
     </button>
   );
 }
