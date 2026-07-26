@@ -62,8 +62,8 @@ $$VPD = VP_{sat} - VP_{act}$$
 
 1. **Clone the repository**:
    ```bash
-   git clone https://github.com/Meherajs/AgriMind.git
-   cd AgriMind
+   git clone https://github.com/Meherajs/EcoGrow.git
+   cd EcoGrow
    ```
 
 2. **Install dependencies**:
@@ -98,7 +98,7 @@ VITE_CLOUDINARY_UPLOAD_PRESET=your_unsigned_preset_here
 ## 🌐 Deployment
 
 ### Deploy to Vercel (Recommended)
-1. Push your repository to GitHub (`https://github.com/Meherajs/AgriMind.git`).
+1. Push your repository to GitHub (`https://github.com/Meherajs/EcoGrow.git`).
 2. Log into [Vercel](https://vercel.com) and click **Import Project**.
 3. Select your repository.
 4. Set Framework Preset to **Vite**.
