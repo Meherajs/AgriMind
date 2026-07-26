@@ -170,7 +170,7 @@ function App() {
           <div className="brand">
             <span className="brand-icon">🌱</span>
             <div>
-              <h1>AgriMind</h1>
+              <h1>EcoGrow</h1>
               <p className="brand-tagline">Agronomic Intelligence & Smart Micro-Farming System</p>
             </div>
           </div>
@@ -676,7 +676,7 @@ function App() {
       </main>
 
       <footer className="agri-footer">
-        <p>AgriMind Micro-Farming Platform &copy; 2026 — Designed for Precision Agriculture & Agronomic Sustainability</p>
+        <p>EcoGrow Micro-Farming Platform &copy; 2026 — Designed for Precision Agriculture & Agronomic Sustainability</p>
       </footer>
     </div>
   );
