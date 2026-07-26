@@ -1,4 +1,4 @@
-import { useMemo, useState, useRef } from 'react';
+import { useMemo, useState, useRef, useEffect } from 'react';
 import {
   CROP_PROFILES,
   ENVIRONMENT_PRESETS,
@@ -21,6 +21,15 @@ import { fetchLiveWeather, getUserLocation } from './utils/weatherApi';
 import type { WeatherData } from './utils/weatherApi';
 import { UploadWidget } from './cloudinary/UploadWidget';
 import type { CloudinaryUploadResult } from './cloudinary/UploadWidget';
+
+import {
+  getStoredGemmaConfig,
+  saveGemmaConfig,
+  diagnoseLeafWithGemma4,
+  getGemma4AgronomicAdvisory,
+} from './utils/gemmaApi';
+import type { GemmaConfig, GemmaAgronomicAdvisory, GemmaProvider } from './utils/gemmaApi';
+
 import './App.css';
 
 const INITIAL_SENSORS: SensorSnapshot = {
@@ -32,17 +41,28 @@ const INITIAL_SENSORS: SensorSnapshot = {
 };
 
 function App() {
-  // State
+  // Crop & Sensor State
   const [selectedCrop, setSelectedCrop] = useState<CropId>('tomatoes');
   const [soilType, setSoilType] = useState<SoilType>('loamy');
   const [cropStage, setCropStage] = useState<CropStage>('vegetative');
   const [rainChance, setRainChance] = useState(25);
   const [sensors, setSensors] = useState<SensorSnapshot>(INITIAL_SENSORS);
 
-  // Weather state
+  // Weather State
   const [weatherData, setWeatherData] = useState<WeatherData | null>(null);
   const [isFetchingWeather, setIsFetchingWeather] = useState(false);
   const [weatherMsg, setWeatherMsg] = useState('');
+
+  // Gemma 4 Config & Advisory State
+  const [gemmaConfig, setGemmaConfig] = useState<GemmaConfig>(getStoredGemmaConfig());
+  const [isGemmaModalOpen, setIsGemmaModalOpen] = useState(false);
+  const [tempApiKey, setTempApiKey] = useState(gemmaConfig.apiKey);
+  const [tempProvider, setTempProvider] = useState<GemmaProvider>(gemmaConfig.provider);
+  const [tempModel, setTempModel] = useState(gemmaConfig.model);
+  const [tempEndpoint, setTempEndpoint] = useState(gemmaConfig.customEndpoint || '');
+
+  const [advisory, setAdvisory] = useState<GemmaAgronomicAdvisory | null>(null);
+  const [isFetchingAdvisory, setIsFetchingAdvisory] = useState(false);
 
   // Diagnosis State
   const [diagnosisMode, setDiagnosisMode] = useState<'sample' | 'upload' | 'cloudinary'>('sample');
@@ -51,12 +71,13 @@ function App() {
   const [diagnosis, setDiagnosis] = useState<DiagnosisResult | null>(SAMPLE_LEAVES[0].diagnosis);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [uploadMessage, setUploadMessage] = useState('');
+  const [activeImageSource, setActiveImageSource] = useState<File | string | null>(SAMPLE_LEAVES[0].thumbnail);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const activeCropProfile = CROP_PROFILES[selectedCrop];
 
-  // Calculated values
+  // Derived Calculations
   const healthAnalysis = useMemo(
     () => scoreHealth(sensors, selectedCrop),
     [sensors, selectedCrop]
@@ -72,11 +93,33 @@ function App() {
     [sensors, selectedCrop, cropStage, soilType, rainChance]
   );
 
-  // Handlers
   const handleApplyPreset = (presetSensors: SensorSnapshot) => {
     setSensors(presetSensors);
   };
 
+  // Sync temp config whenever modal opens
+  const handleOpenGemmaModal = () => {
+    setTempApiKey(gemmaConfig.apiKey);
+    setTempProvider(gemmaConfig.provider);
+    setTempModel(gemmaConfig.model);
+    setTempEndpoint(gemmaConfig.customEndpoint || '');
+    setIsGemmaModalOpen(true);
+  };
+
+  const handleSaveGemmaConfig = () => {
+    const updated: GemmaConfig = {
+      apiKey: tempApiKey.trim(),
+      provider: tempProvider,
+      model: tempModel,
+      customEndpoint: tempEndpoint.trim(),
+    };
+    setGemmaConfig(updated);
+    saveGemmaConfig(updated);
+    setIsGemmaModalOpen(false);
+    setUploadMessage('Gemma 4 model configuration saved successfully!');
+  };
+
+  // Weather Sync
   const handleFetchLocationWeather = async () => {
     setIsFetchingWeather(true);
     setWeatherMsg('Requesting browser location...');
@@ -87,7 +130,6 @@ function App() {
       const data = await fetchLiveWeather(coords.lat, coords.lon);
       setWeatherData(data);
 
-      // Auto sync sensors
       setSensors((prev) => ({
         ...prev,
         temperatureC: data.temperatureC,
@@ -104,11 +146,76 @@ function App() {
     }
   };
 
-  const handleSelectSample = (sample: SampleLeafPreset) => {
+  const handleFetchGemmaAdvisory = async () => {
+    setIsFetchingAdvisory(true);
+    try {
+      const result = await getGemma4AgronomicAdvisory(
+        activeCropProfile,
+        sensors,
+        cropStage,
+        soilType,
+        vpd.vpdKpa,
+        gemmaConfig
+      );
+      setAdvisory(result);
+    } catch (err) {
+      console.error('Failed to fetch Gemma 4 advisory:', err);
+    } finally {
+      setIsFetchingAdvisory(false);
+    }
+  };
+
+  // Auto load advisory when sensors or crop changes
+  useEffect(() => {
+    let isMounted = true;
+    const fetchAdvisory = async () => {
+      setIsFetchingAdvisory(true);
+      try {
+        const result = await getGemma4AgronomicAdvisory(
+          activeCropProfile,
+          sensors,
+          cropStage,
+          soilType,
+          vpd.vpdKpa,
+          gemmaConfig
+        );
+        if (isMounted) setAdvisory(result);
+      } catch (err) {
+        console.error('Failed to fetch Gemma 4 advisory:', err);
+      } finally {
+        if (isMounted) setIsFetchingAdvisory(false);
+      }
+    };
+    fetchAdvisory();
+    return () => {
+      isMounted = false;
+    };
+  }, [activeCropProfile, sensors, cropStage, soilType, vpd.vpdKpa, gemmaConfig]);
+
+  // Leaf Diagnosis Handlers
+  const handleSelectSample = async (sample: SampleLeafPreset) => {
     setSelectedSample(sample);
     setCustomImagePreview(null);
-    setDiagnosis(sample.diagnosis);
-    setUploadMessage(`Loaded preset: ${sample.name}`);
+    setActiveImageSource(sample.thumbnail);
+
+    if (gemmaConfig.apiKey) {
+      setIsAnalyzing(true);
+      setUploadMessage(`Analyzing preset "${sample.name}" with Gemma 4 Vision...`);
+      try {
+        const gemmaDiag = await diagnoseLeafWithGemma4(sample.thumbnail, activeCropProfile.name, sensors, gemmaConfig);
+        setDiagnosis(gemmaDiag);
+        setUploadMessage(`Analyzed by Gemma 4 Multimodal Vision! (${gemmaDiag.modelUsed})`);
+      } catch (err) {
+        console.warn('Gemma vision error, falling back to preset:', err);
+        setDiagnosis(sample.diagnosis);
+        setUploadMessage(`Loaded preset: ${sample.name} (Local Engine)`);
+      } finally {
+        setIsAnalyzing(false);
+      }
+    } else {
+      setDiagnosis(sample.diagnosis);
+      setUploadMessage(`Loaded preset: ${sample.name}`);
+    }
   };
 
   const handleFileUpload = async (file: File) => {
@@ -118,21 +225,38 @@ function App() {
     }
 
     setIsAnalyzing(true);
-    setUploadMessage('Scanning leaf canvas color metrics...');
-
     const previewUrl = URL.createObjectURL(file);
     setCustomImagePreview(previewUrl);
     setSelectedSample(null);
+    setActiveImageSource(file);
 
-    try {
-      const result = await analyzeImageFile(file);
-      setDiagnosis(result);
-      setUploadMessage('Scan complete! Diagnosis generated from canvas analysis.');
-    } catch (err) {
-      console.error(err);
-      setUploadMessage('Failed to scan image file.');
-    } finally {
-      setIsAnalyzing(false);
+    if (gemmaConfig.apiKey) {
+      setUploadMessage('Analyzing foliage image with Gemma 4 Vision...');
+      try {
+        const gemmaDiag = await diagnoseLeafWithGemma4(file, activeCropProfile.name, sensors, gemmaConfig);
+        setDiagnosis(gemmaDiag);
+        setUploadMessage(`Gemma 4 Scan Complete! (${gemmaDiag.modelUsed})`);
+      } catch (err) {
+        console.warn('Gemma 4 vision call failed, falling back to local canvas scanner:', err);
+        setUploadMessage('Gemma API unavailable. Running local Canvas pixel scanner...');
+        const result = await analyzeImageFile(file);
+        setDiagnosis(result);
+        setUploadMessage('Scan complete via local Canvas color engine.');
+      } finally {
+        setIsAnalyzing(false);
+      }
+    } else {
+      setUploadMessage('Scanning leaf canvas color metrics (Local engine)...');
+      try {
+        const result = await analyzeImageFile(file);
+        setDiagnosis(result);
+        setUploadMessage('Scan complete! Configure Gemma 4 API Key for Multimodal AI Vision.');
+      } catch (err) {
+        console.error(err);
+        setUploadMessage('Failed to scan image file.');
+      } finally {
+        setIsAnalyzing(false);
+      }
     }
   };
 
@@ -143,16 +267,60 @@ function App() {
     }
   };
 
-  const handleCloudinarySuccess = (result: CloudinaryUploadResult) => {
+  const handleCloudinarySuccess = async (result: CloudinaryUploadResult) => {
     if (result.resource_type !== 'image') {
       setUploadMessage('Please upload an image file.');
       return;
     }
     setCustomImagePreview(result.secure_url);
     setSelectedSample(null);
-    const diag = runLeafDiagnosisFromMetadata(result.public_id, result.format, result.bytes);
-    setDiagnosis(diag);
-    setUploadMessage('Cloudinary image analyzed successfully!');
+    setActiveImageSource(result.secure_url);
+
+    if (gemmaConfig.apiKey) {
+      setIsAnalyzing(true);
+      setUploadMessage('Analyzing Cloudinary upload with Gemma 4 Vision...');
+      try {
+        const gemmaDiag = await diagnoseLeafWithGemma4(result.secure_url, activeCropProfile.name, sensors, gemmaConfig);
+        setDiagnosis(gemmaDiag);
+        setUploadMessage('Cloudinary image analyzed via Gemma 4 Multimodal Vision!');
+      } catch (err) {
+        console.warn('Gemma vision failed for Cloudinary img:', err);
+        const diag = runLeafDiagnosisFromMetadata(result.public_id, result.format, result.bytes);
+        setDiagnosis(diag);
+        setUploadMessage('Cloudinary image analyzed (Local metadata rules).');
+      } finally {
+        setIsAnalyzing(false);
+      }
+    } else {
+      const diag = runLeafDiagnosisFromMetadata(result.public_id, result.format, result.bytes);
+      setDiagnosis(diag);
+      setUploadMessage('Cloudinary image analyzed successfully!');
+    }
+  };
+
+  const handleTriggerGemmaVisionRescan = async () => {
+    if (!activeImageSource) {
+      setUploadMessage('Please select or upload a leaf photo first.');
+      return;
+    }
+    if (!gemmaConfig.apiKey && gemmaConfig.provider !== 'ollama_local') {
+      setIsGemmaModalOpen(true);
+      setUploadMessage('Please enter your Gemma 4 API key to run multimodal AI vision.');
+      return;
+    }
+
+    setIsAnalyzing(true);
+    setUploadMessage('Running Gemma 4 Multimodal Vision inference...');
+    try {
+      const result = await diagnoseLeafWithGemma4(activeImageSource, activeCropProfile.name, sensors, gemmaConfig);
+      setDiagnosis(result);
+      setUploadMessage(`Gemma 4 Diagnosis Complete! (${result.modelUsed})`);
+    } catch (err) {
+      console.error(err);
+      setUploadMessage('Gemma 4 Vision scan failed. Check your API key or network connection.');
+    } finally {
+      setIsAnalyzing(false);
+    }
   };
 
   const getScoreColor = (score: number) => {
@@ -171,7 +339,7 @@ function App() {
             <span className="brand-icon">🌱</span>
             <div>
               <h1>EcoGrow</h1>
-              <p className="brand-tagline">Agronomic Intelligence & Smart Micro-Farming System</p>
+              <p className="brand-tagline">Agronomic Intelligence & Smart Micro-Farming Platform</p>
             </div>
           </div>
 
@@ -190,6 +358,15 @@ function App() {
               <span className="label">VPD Transpiration</span>
               <span className={`val vpd-pill ${vpd.status}`}>{vpd.vpdKpa} kPa</span>
             </div>
+
+            {/* Gemma 4 Model Badge */}
+            <div className="stat-badge gemma-model-badge" onClick={handleOpenGemmaModal} style={{ cursor: 'pointer' }}>
+              <span className="label">Core Model</span>
+              <span className="val gemma-pill">
+                🤖 Gemma 4 {gemmaConfig.apiKey ? 'Connected' : '(Setup API Key)'}
+              </span>
+            </div>
+
             <div className="stat-badge">
               <span className="label">Health Score</span>
               <span className="val score" style={{ color: getScoreColor(healthAnalysis.score) }}>
@@ -199,6 +376,97 @@ function App() {
           </div>
         </div>
       </header>
+
+      {/* Gemma 4 Settings Modal */}
+      {isGemmaModalOpen && (
+        <div className="modal-overlay">
+          <div className="modal-content glass-card">
+            <div className="modal-header">
+              <h2>🤖 Gemma 4 Core Model Settings</h2>
+              <button type="button" className="modal-close" onClick={() => setIsGemmaModalOpen(false)}>×</button>
+            </div>
+            <p className="modal-desc">
+              Configure your API Key and provider to enable Gemma 4 for Leaf Computer Vision Diagnosis and Real-Time Agronomic Advisory.
+            </p>
+
+            <div className="modal-body">
+              <div className="form-group">
+                <label className="input-label">AI Provider</label>
+                <select
+                  className="custom-select"
+                  value={tempProvider}
+                  onChange={(e) => setTempProvider(e.target.value as GemmaProvider)}
+                >
+                  <option value="google_ai_studio">Google AI Studio (Recommended)</option>
+                  <option value="openrouter">OpenRouter API</option>
+                  <option value="groq">Groq Cloud API</option>
+                  <option value="huggingface">Hugging Face Inference</option>
+                  <option value="ollama_local">Ollama (Local Offline Gemma 4)</option>
+                </select>
+              </div>
+
+              <div className="form-group">
+                <label className="input-label">
+                  Gemma 4 API Key
+                  {tempProvider === 'google_ai_studio' && (
+                    <a
+                      href="https://aistudio.google.com/app/apikey"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="key-link"
+                    >
+                      (Get Google AI Studio Key)
+                    </a>
+                  )}
+                </label>
+                <input
+                  type="password"
+                  className="text-input"
+                  placeholder="Paste your Gemma 4 API Key here..."
+                  value={tempApiKey}
+                  onChange={(e) => setTempApiKey(e.target.value)}
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="input-label">Model Target</label>
+                <select
+                  className="custom-select"
+                  value={tempModel}
+                  onChange={(e) => setTempModel(e.target.value)}
+                >
+                  <option value="gemma-4-27b-it">Gemma 4 27B Multimodal (gemma-4-27b-it)</option>
+                  <option value="gemma-4-9b-it">Gemma 4 9B Lightweight (gemma-4-9b-it)</option>
+                  <option value="gemma-4-31b-it">Gemma 4 31B Enterprise (gemma-4-31b-it)</option>
+                  <option value="gemma-4-vision">Gemma 4 Vision Studio</option>
+                </select>
+              </div>
+
+              {tempProvider !== 'google_ai_studio' && (
+                <div className="form-group">
+                  <label className="input-label">Custom API Endpoint (Optional)</label>
+                  <input
+                    type="text"
+                    className="text-input"
+                    placeholder="https://your-custom-endpoint/v1/chat/completions"
+                    value={tempEndpoint}
+                    onChange={(e) => setTempEndpoint(e.target.value)}
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="modal-footer">
+              <button type="button" className="secondary-btn" onClick={() => setIsGemmaModalOpen(false)}>
+                Cancel
+              </button>
+              <button type="button" className="primary-btn" onClick={handleSaveGemmaConfig}>
+                Save Gemma 4 Settings
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <main className="agri-dashboard">
         {/* Live Satellite Weather Integration Bar */}
@@ -251,8 +519,8 @@ function App() {
               </div>
             </div>
 
-            {/* Soil Type */}
-            <div className="selector-group soil-group">
+            {/* Soil Type Selector */}
+            <div className="selector-group">
               <label htmlFor="soil-type-select" className="input-label">Soil Texture</label>
               <select
                 id="soil-type-select"
@@ -260,81 +528,73 @@ function App() {
                 onChange={(e) => setSoilType(e.target.value as SoilType)}
                 className="custom-select"
               >
-                <option value="loamy">Loamy Soil (Ideal Retention)</option>
-                <option value="sandy">Sandy Soil (Fast Draining)</option>
-                <option value="clay">Clay Soil (Heavy Water Retention)</option>
+                <option value="loamy">Loamy (Ideal Retention & Drainage)</option>
+                <option value="sandy">Sandy (Fast Draining / High Frequency)</option>
+                <option value="clay">Clay (High Water Holding / Waterlogging Risk)</option>
               </select>
             </div>
           </div>
 
-          {/* Active Crop Targets Banner */}
-          <div className="crop-info-banner">
-            <p><strong>{activeCropProfile.name} Requirements:</strong> {activeCropProfile.description}</p>
-            <div className="target-ranges">
-              <span>💧 Moisture: {activeCropProfile.idealMoisture.min}–{activeCropProfile.idealMoisture.max}%</span>
-              <span>🌡️ Temp: {activeCropProfile.idealTemp.min}–{activeCropProfile.idealTemp.max}°C</span>
-              <span>🧪 pH: {activeCropProfile.idealPh.min}–{activeCropProfile.idealPh.max}</span>
-              <span>☀️ Light: {(activeCropProfile.idealLux.min / 1000).toFixed(0)}k+ lux</span>
-            </div>
-          </div>
-
-          {/* Quick Environment Presets */}
-          <div className="presets-wrapper">
-            <span className="presets-title">Simulate Environment Scenarios:</span>
-            <div className="presets-grid">
+          {/* Environment Presets */}
+          <div className="preset-bar">
+            <span className="preset-label">Microclimate Presets:</span>
+            <div className="preset-buttons">
               {ENVIRONMENT_PRESETS.map((preset) => (
                 <button
                   key={preset.id}
                   type="button"
-                  className="preset-chip"
+                  className="preset-btn"
                   onClick={() => handleApplyPreset(preset.sensors)}
                 >
-                  <span>{preset.icon}</span>
-                  <span>{preset.name}</span>
+                  <span>{preset.icon}</span> {preset.name}
                 </button>
               ))}
             </div>
           </div>
         </section>
 
-        {/* Section 2: Live Farm Sensors & Health Score */}
+        {/* Section 2: Sensor Controls & Microclimate Telemetry */}
         <section className="agri-card glass-card">
           <div className="card-header">
             <div>
-              <h2>2. Microclimate Sensors & Health Score</h2>
-              <p className="section-desc">Adjust sliders to model real-time soil, atmospheric, and light metrics.</p>
+              <h2>2. Microclimate Telemetry & Health Diagnostics</h2>
+              <p className="section-desc">Adjust field sensor inputs to evaluate real-time plant transpiration & VPD stress.</p>
+            </div>
+            <div className="crop-badge-summary">
+              Target: <strong>{activeCropProfile.name}</strong>
             </div>
           </div>
 
-          <div className="sensor-dashboard-layout">
-            {/* SVG Health Score Circle */}
-            <div className="health-score-gauge">
-              <div className="gauge-circle">
-                <svg viewBox="0 0 100 100" className="gauge-svg">
-                  <circle cx="50" cy="50" r="42" stroke="rgba(255,255,255,0.1)" strokeWidth="9" fill="none" />
+          <div className="sensors-layout">
+            {/* Left Column: Health Score Ring */}
+            <div className="health-score-card">
+              <div className="gauge-container">
+                <svg className="gauge-svg" viewBox="0 0 120 120">
+                  <circle className="gauge-bg" cx="60" cy="60" r="50" />
                   <circle
-                    cx="50"
-                    cy="50"
-                    r="42"
-                    stroke={getScoreColor(healthAnalysis.score)}
-                    strokeWidth="9"
-                    fill="none"
-                    strokeDasharray="264"
-                    strokeDashoffset={264 - (264 * healthAnalysis.score) / 100}
-                    strokeLinecap="round"
                     className="gauge-progress"
+                    cx="60"
+                    cy="60"
+                    r="50"
+                    style={{
+                      strokeDasharray: 314,
+                      strokeDashoffset: 314 - (314 * healthAnalysis.score) / 100,
+                      stroke: getScoreColor(healthAnalysis.score),
+                    }}
                   />
                 </svg>
-                <div className="gauge-content">
-                  <span className="gauge-number">{healthAnalysis.score}</span>
-                  <span className="gauge-label">Score</span>
+                <div className="gauge-text">
+                  <span className="score-num" style={{ color: getScoreColor(healthAnalysis.score) }}>
+                    {healthAnalysis.score}
+                  </span>
+                  <span className="score-label">/ 100</span>
                 </div>
               </div>
-              <p className="gauge-summary">{healthAnalysis.summary}</p>
+              <p className="health-summary-text">{healthAnalysis.summary}</p>
             </div>
 
-            {/* Sensor Sliders */}
-            <div className="sensors-sliders-grid">
+            {/* Right Column: Sensor Sliders */}
+            <div className="sensors-grid">
               {/* Soil Moisture */}
               <div className="sensor-control-card">
                 <div className="sensor-title-row">
@@ -351,7 +611,7 @@ function App() {
                 />
                 <div className="slider-range-labels">
                   <span>10% Dry</span>
-                  <span>Target: {activeCropProfile.idealMoisture.min}-{activeCropProfile.idealMoisture.max}%</span>
+                  <span>Ideal: {activeCropProfile.idealMoisture.min}-{activeCropProfile.idealMoisture.max}%</span>
                   <span>95% Wet</span>
                 </div>
               </div>
@@ -359,7 +619,7 @@ function App() {
               {/* Temperature */}
               <div className="sensor-control-card">
                 <div className="sensor-title-row">
-                  <span>🌡️ Temperature</span>
+                  <span>🌡️ Air Temperature</span>
                   <strong className="sensor-val">{sensors.temperatureC}°C</strong>
                 </div>
                 <input
@@ -371,13 +631,13 @@ function App() {
                   className="slider-input temp-slider"
                 />
                 <div className="slider-range-labels">
-                  <span>10°C Cool</span>
-                  <span>Target: {activeCropProfile.idealTemp.min}-{activeCropProfile.idealTemp.max}°C</span>
+                  <span>10°C Cold</span>
+                  <span>Ideal: {activeCropProfile.idealTemp.min}-{activeCropProfile.idealTemp.max}°C</span>
                   <span>45°C Hot</span>
                 </div>
               </div>
 
-              {/* Humidity */}
+              {/* Relative Humidity */}
               <div className="sensor-control-card">
                 <div className="sensor-title-row">
                   <span>💨 Relative Humidity</span>
@@ -392,9 +652,9 @@ function App() {
                   className="slider-input humidity-slider"
                 />
                 <div className="slider-range-labels">
-                  <span>20% Low RH</span>
-                  <span>VPD: {vpd.vpdKpa} kPa</span>
-                  <span>98% High RH</span>
+                  <span>20% Arid</span>
+                  <span>Target VPD: 0.4–1.2 kPa</span>
+                  <span>98% Damp</span>
                 </div>
               </div>
 
@@ -471,12 +731,77 @@ function App() {
           )}
         </section>
 
+        {/* Section: Gemma 4 AI Agronomic Advisory */}
+        <section className="agri-card glass-card gemma-advisory-card">
+          <div className="card-header">
+            <div>
+              <h2>🤖 Gemma 4 Core AI Agronomic Advisory Engine</h2>
+              <p className="section-desc">
+                Live AI-synthesized microclimate recommendations powered by Google's Gemma 4.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="weather-sync-btn gemma-refresh-btn"
+              onClick={handleFetchGemmaAdvisory}
+              disabled={isFetchingAdvisory}
+            >
+              {isFetchingAdvisory ? '⏳ Synthesizing...' : '⚡ Refresh Gemma 4 Insights'}
+            </button>
+          </div>
+
+          {advisory ? (
+            <div className="advisory-content">
+              <div className="advisory-top-bar">
+                <div className="advisory-summary-box">
+                  <span className="gemma-ai-icon">✨</span>
+                  <p>{advisory.summary}</p>
+                </div>
+                <div className={`risk-badge risk-${advisory.climateRiskLevel.toLowerCase()}`}>
+                  Risk Level: <strong>{advisory.climateRiskLevel}</strong>
+                </div>
+              </div>
+
+              <div className="advisory-grid">
+                <div className="advisory-column">
+                  <h4>💡 Gemma 4 Key Agronomic Insights</h4>
+                  <ul>
+                    {advisory.keyInsights.map((insight, i) => (
+                      <li key={i}>{insight}</li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className="advisory-column">
+                  <h4>📋 Recommended Action Items</h4>
+                  <ul>
+                    {advisory.recommendedActions.map((action, i) => (
+                      <li key={i}>{action}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+
+              <div className="advisory-footer">
+                <span>Model attribution: <strong>{advisory.gemmaModelUsed}</strong></span>
+                <span>Last updated: {advisory.timestamp}</span>
+              </div>
+            </div>
+          ) : (
+            <div className="advisory-placeholder">
+              <p>Click "Refresh Gemma 4 Insights" to generate AI microclimate advisories.</p>
+            </div>
+          )}
+        </section>
+
         {/* Section 3: Computer Vision & Leaf Diagnosis */}
         <section className="agri-card glass-card">
           <div className="card-header">
             <div>
-              <h2>3. Leaf Disease & Computer Vision Studio</h2>
-              <p className="section-desc">Scan plant foliage images to diagnose fungal leaf spots, nutrient chlorosis, or pest bites.</p>
+              <h2>3. Leaf Disease & Gemma 4 Computer Vision Studio</h2>
+              <p className="section-desc">
+                Scan plant foliage images to diagnose fungal leaf spots, chlorosis, or pest bites with Gemma 4 Vision.
+              </p>
             </div>
 
             {/* Mode Toggle */}
@@ -546,7 +871,7 @@ function App() {
                 <span className="drop-icon">📷</span>
                 <h3>Drag & Drop Leaf Photo Here</h3>
                 <p>or click to browse local files from your device</p>
-                <span className="subtext">Canvas color engine analyzes chlorophyll & spot ratios</span>
+                <span className="subtext">Gemma 4 Multimodal Vision & Canvas engine scan chlorophyll & spot ratios</span>
               </div>
             </div>
           )}
@@ -585,10 +910,22 @@ function App() {
                       Urgency: {diagnosis.urgency.toUpperCase()}
                     </span>
                     <span className="category-badge">{diagnosis.category.toUpperCase()}</span>
+                    {diagnosis.gemmaPowered ? (
+                      <span className="gemma-vision-pill">🤖 Gemma 4 Vision</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="run-gemma-vision-btn"
+                        onClick={handleTriggerGemmaVisionRescan}
+                      >
+                        ⚡ Scan with Gemma 4 Vision
+                      </button>
+                    )}
                   </div>
                   <h3>{diagnosis.label}</h3>
                   <p className="confidence-text">
                     Diagnosis Confidence: <strong>{diagnosis.confidence}%</strong>
+                    {diagnosis.modelUsed && <span> • ({diagnosis.modelUsed})</span>}
                   </p>
                   <p className="diagnosis-desc">{diagnosis.description}</p>
                 </div>
@@ -676,7 +1013,7 @@ function App() {
       </main>
 
       <footer className="agri-footer">
-        <p>EcoGrow Micro-Farming Platform &copy; 2026 — Designed for Precision Agriculture & Agronomic Sustainability</p>
+        <p>EcoGrow Micro-Farming Platform &copy; 2026 — Core Intelligence Powered by Gemma 4</p>
       </footer>
     </div>
   );

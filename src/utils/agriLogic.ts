@@ -257,6 +257,8 @@ export interface DiagnosisResult {
   actions: string[];
   description: string;
   symptoms: string;
+  gemmaPowered?: boolean;
+  modelUsed?: string;
 }
 
 export function runLeafDiagnosisFromMetadata(publicId: string, format: string, bytes: number): DiagnosisResult {
