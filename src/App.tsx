@@ -31,6 +31,7 @@ import {
 import type { GemmaConfig, GemmaAgronomicAdvisory, GemmaProvider } from './utils/gemmaApi';
 
 import './App.css';
+import { LandingPage } from './components/LandingPage';
 
 const INITIAL_SENSORS: SensorSnapshot = {
   soilMoisture: 58,
@@ -41,6 +42,8 @@ const INITIAL_SENSORS: SensorSnapshot = {
 };
 
 function App() {
+  const [viewMode, setViewMode] = useState<'landing' | 'app'>('landing');
+
   // Crop & Sensor State
   const [selectedCrop, setSelectedCrop] = useState<CropId>('tomatoes');
   const [soilType, setSoilType] = useState<SoilType>('loamy');
@@ -330,6 +333,10 @@ function App() {
     return '#ef4444';
   };
 
+  if (viewMode === 'landing') {
+    return <LandingPage onOpenApp={() => setViewMode('app')} />;
+  }
+
   return (
     <div className="agri-app">
       {/* Header / Hero Banner */}
@@ -338,9 +345,26 @@ function App() {
           <div className="brand">
             <span className="brand-icon">🌱</span>
             <div>
-              <h1>EcoGrow</h1>
+              <h1>Harvest / EcoGrow AI Engine</h1>
               <p className="brand-tagline">Agronomic Intelligence & Smart Micro-Farming Platform</p>
             </div>
+            <button
+              onClick={() => setViewMode('landing')}
+              style={{
+                marginLeft: 'auto',
+                padding: '8px 18px',
+                borderRadius: '9999px',
+                border: '1px solid rgba(255,255,255,0.3)',
+                background: 'rgba(255,255,255,0.15)',
+                color: '#FFFFFF',
+                cursor: 'pointer',
+                fontWeight: 600,
+                fontSize: '0.875rem',
+                backdropFilter: 'blur(8px)'
+              }}
+            >
+              ← Back to Harvest Landing Page
+            </button>
           </div>
 
           <div className="hero-stats">
