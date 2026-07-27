@@ -345,7 +345,7 @@ function App() {
           <div className="brand">
             <span className="brand-icon">🌱</span>
             <div>
-              <h1>Harvest / EcoGrow AI Engine</h1>
+              <h1>EcoGrow AI Engine</h1>
               <p className="brand-tagline">Agronomic Intelligence & Smart Micro-Farming Platform</p>
             </div>
             <button
@@ -363,7 +363,7 @@ function App() {
                 backdropFilter: 'blur(8px)'
               }}
             >
-              ← Back to Harvest Landing Page
+              ← Back to EcoGrow Landing Page
             </button>
           </div>
 

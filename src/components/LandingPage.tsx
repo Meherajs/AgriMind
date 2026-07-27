@@ -176,7 +176,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenApp }) => {
           <svg className="nav-logo-icon" viewBox="0 0 24 24">
             <path d="M12 2C6.48 2 2 6.48 2 12c0 5.52 4.48 10 10 10s10-4.48 10-10C22 6.48 17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/>
           </svg>
-          <span>Harvest.</span>
+          <span>EcoGrow.</span>
         </a>
 
         <ul className="nav-links">
@@ -229,7 +229,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenApp }) => {
         <div className="hero-overlay"></div>
 
         <div className="hero-content scroll-reveal">
-          <h1 className="hero-title">Harvest.</h1>
+          <h1 className="hero-title">EcoGrow.</h1>
           <p className="hero-subtitle">
             Pioneering the future of agriculture by integrating advanced technologies and innovative practices.
             Our mission is to create sustainable and efficient farming solutions that ensure a healthy and bountiful harvest for generations to come.
@@ -290,7 +290,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenApp }) => {
         <div className="section-wrapper">
           <div className="features-grid">
             <div className="features-left scroll-reveal">
-              <span className="section-tag">WHY HARVEST</span>
+              <span className="section-tag">WHY ECOGROW</span>
               <h2 className="section-heading-large">
                 Engineering nature for maximum sustainable yield.
               </h2>
@@ -627,7 +627,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenApp }) => {
               <svg className="nav-logo-icon" viewBox="0 0 24 24">
                 <path d="M12 2C6.48 2 2 6.48 2 12c0 5.52 4.48 10 10 10s10-4.48 10-10C22 6.48 17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/>
               </svg>
-              <span>Harvest.</span>
+              <span>EcoGrow.</span>
             </div>
             <p className="sitemap-brand-text">
               Pioneering sustainable eco-tech farming with precision agronomy and multimodal AI diagnostics.
@@ -658,15 +658,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenApp }) => {
           <div>
             <h4 className="sitemap-col-title">CONTACT</h4>
             <ul className="sitemap-links">
-              <li><span className="sitemap-link">contact@harvest-ecogrow.io</span></li>
-              <li><span className="sitemap-link">+1 (800) 555-HARVEST</span></li>
+              <li><span className="sitemap-link">contact@ecogrow.io</span></li>
+              <li><span className="sitemap-link">+1 (800) 555-ECOGROW</span></li>
               <li><span className="sitemap-link">San Francisco, CA & Zurich</span></li>
             </ul>
           </div>
         </div>
 
         {/* Giant Watermark */}
-        <div className="footer-watermark">HARVEST.</div>
+        <div className="footer-watermark">ECOGROW.</div>
       </footer>
     </div>
   );
